@@ -3,8 +3,9 @@ import { StrictMode, useDeferredValue, useEffect, useMemo, useRef, useState } fr
 import { createRoot } from 'react-dom/client'
 import csvUrl from '../../data/sample/demo_upload.csv?url&no-inline'
 import { TrainingResults } from './TrainingResults'
-import { PatternGallery, RankingBoard, RankingPreview } from './TransactionAnalytics'
+import { PatternGallery, RankingBoard } from './TransactionAnalytics'
 import { TransactionGraph } from './TransactionGraph'
+import { OverviewCharts } from './OverviewCharts'
 import { rankEntities } from './analytics'
 import { filterTransactions, localGraph, money, number, parseTransactions, type Filters, type Transaction } from './data'
 import './styles.css'
@@ -14,7 +15,6 @@ const pageSize = 8
 const tabs = [
   { id: 'ringkasan', label: 'Ringkasan', title: 'Jelajahi aliran dana', description: 'Ikhtisar sampel transaksi dan entitas yang terlibat.' },
   { id: 'transaksi', label: 'Transaksi & Graf', title: 'Transaksi & graf', description: 'Telusuri arah transfer dan hubungan di sekitar rekening terpilih.' },
-  { id: 'peringkat', label: 'Peringkat', title: 'Peringkat entitas', description: 'Bandingkan bank dan rekening berdasarkan transaksi berlabel 1.' },
   { id: 'pola', label: 'Pola Aliran', title: 'Pola aliran dana', description: 'Lihat bentuk jaringan dan contoh transfer dari sampel demo.' },
 ] as const
 
@@ -124,10 +124,10 @@ function App() {
               <article className="metric"><div><p>Transaksi dalam sampel</p><strong>{number.format(data.length)}</strong></div><span className="metric-icon"><Activity size={21} /></span></article>
               <article className="metric metric-flagged"><div><p>Berlabel pencucian uang</p><strong>{number.format(summary.flagged)}</strong></div><span className="metric-icon"><ListFilter size={21} /></span></article>
               <article className="metric"><div><p>Bank dalam sampel</p><strong>{number.format(summary.banks.length)}</strong></div><span className="metric-icon"><Database size={21} /></span></article>
-            </section>
-            <RankingPreview rankings={rankings} onOpen={() => setTab(2)} />
-            </>}
-            {currentTab.id === 'peringkat' && <RankingBoard rankings={rankings} />}
+             </section>
+             <OverviewCharts rows={data} />
+             <RankingBoard rankings={rankings} />
+             </>}
             {currentTab.id === 'pola' && <PatternGallery rows={data} />}
             {currentTab.id === 'transaksi' && <div className="workspace">
               <section className="panel queue" aria-labelledby="queue-title">

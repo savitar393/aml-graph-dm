@@ -1,5 +1,54 @@
 import { accountKey, type Account, type Transaction } from './data.ts'
 
+type LabelCounts = { total: number; flagged: number }
+const dayMs = 86_400_000
+
+export function summarizeTransactions(rows: Transaction[], bankLimit = 8) {
+  const days = new Map<string, LabelCounts>()
+  const formats = new Map<string, LabelCounts>()
+  const pairs = new Map<string, Map<string, number>>()
+  const senders = new Map<string, number>()
+  const receivers = new Map<string, number>()
+  let flaggedTotal = 0
+
+  function count(groups: Map<string, LabelCounts>, key: string, flagged: boolean) {
+    const counts = groups.get(key) ?? { total: 0, flagged: 0 }
+    counts.total++
+    counts.flagged += Number(flagged)
+    groups.set(key, counts)
+  }
+
+  for (const tx of rows) {
+    count(days, tx.date, tx.flagged)
+    count(formats, tx.format, tx.flagged)
+    if (!tx.flagged) continue
+    flaggedTotal++
+    const from = tx.from.bank
+    const to = tx.to.bank
+    const targets = pairs.get(from) ?? new Map<string, number>()
+    targets.set(to, (targets.get(to) ?? 0) + 1)
+    pairs.set(from, targets)
+    senders.set(from, (senders.get(from) ?? 0) + 1)
+    receivers.set(to, (receivers.get(to) ?? 0) + 1)
+  }
+
+  const dates = [...days.keys()].sort()
+  const daily = []
+  for (let day = Date.parse(dates[0]); day <= Date.parse(dates[dates.length - 1]); day += dayMs) {
+    const date = new Date(day).toISOString().slice(0, 10)
+    daily.push({ date, ...(days.get(date) ?? { total: 0, flagged: 0 }) })
+  }
+  const byFormat = [...formats].map(([format, counts]) => ({ format, ...counts, rate: counts.flagged / counts.total }))
+    .sort((a, b) => b.rate - a.rate || b.total - a.total || a.format.localeCompare(b.format, 'id'))
+  const topBanks = (banks: Map<string, number>) => [...banks]
+    .sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b, 'id', { numeric: true }))
+    .slice(0, bankLimit).map(([bank]) => bank)
+  const fromBanks = topBanks(senders)
+  const toBanks = topBanks(receivers)
+  const cells = fromBanks.map((from) => toBanks.map((to) => pairs.get(from)?.get(to) ?? 0))
+  return { daily, byFormat, heatmap: { fromBanks, toBanks, cells, flaggedTotal } }
+}
+
 export type RankingRow = { name: string; cases: number; volume: Map<string, number> }
 
 export function rankEntities(rows: Transaction[]) {

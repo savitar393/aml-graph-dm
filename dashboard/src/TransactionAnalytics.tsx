@@ -13,7 +13,6 @@ const descriptions: Record<PatternKind, { name: string; rule: string }> = {
 }
 const patternIcons = { fanOut: GitFork, fanIn: ArrowDownUp, reciprocal: ArrowLeftRight, cycle: Repeat2 }
 type Rankings = ReturnType<typeof rankEntities>
-const byCases = (a: RankingRow, b: RankingRow) => b.cases - a.cases || a.name.localeCompare(b.name, 'id', { numeric: true })
 
 function Ranking({ title, rows, measure, currency }: { title: string; rows: RankingRow[]; measure: 'cases' | 'volume'; currency?: string }) {
   const volume = measure === 'volume'
@@ -109,21 +108,14 @@ function PatternCard({ kind, result }: { kind: PatternKind; result: ReturnType<t
   </article>
 }
 
-export function RankingPreview({ rankings, onOpen }: { rankings: Rankings; onOpen: () => void }) {
-  return <section className="panel overview-rankings" aria-labelledby="overview-title">
-    <div className="panel-head"><div><p className="eyebrow index">PERINGKAT / LABEL 1</p><h2 id="overview-title">Entitas paling sering terlibat</h2></div><button className="primary" type="button" onClick={onOpen}>Buka peringkat</button></div>
-    <div className="overview-grid">{([{ title: 'Bank teratas', rows: rankings.banks }, { title: 'Rekening teratas', rows: rankings.accounts }]).map(({ title, rows }) => (
-      <section key={title}><h3>{title}</h3>{rows.length ? <ol>{[...rows].sort(byCases).slice(0, 3).map((row) => <li key={row.name}><span>{row.name}</span><strong>{number.format(row.cases)} <small>transaksi</small></strong></li>)}</ol> : <p>Tidak ada transaksi label 1.</p>}</section>
-    ))}</div>
-  </section>
-}
-
 export function RankingBoard({ rankings }: { rankings: Rankings }) {
   const [measure, setMeasure] = useState<'cases' | 'volume'>('cases')
   const [chosenCurrency, setCurrency] = useState('')
   const currency = rankings.currencies.includes(chosenCurrency) ? chosenCurrency : rankings.currencies[0]
   return (
-    <section className="analytics-body" aria-label="Peringkat bank dan rekening">
+    <section className="panel analytics-body" aria-labelledby="ranking-title">
+      <div className="panel-head"><div><p className="eyebrow index">PERINGKAT / LABEL 1</p><h2 id="ranking-title">Peringkat bank dan rekening</h2></div></div>
+      <div className="overview-chart-body">
         <div className="analytics-toolbar">
         <div className="segments ranking-switch" role="group" aria-label="Metrik peringkat">
           <button type="button" aria-pressed={measure === 'cases'} onClick={() => setMeasure('cases')}>Jumlah transaksi</button>
@@ -140,7 +132,8 @@ export function RankingBoard({ rankings }: { rankings: Rankings }) {
           <Ranking title="Bank teratas" rows={rankings.banks} measure={measure} currency={currency} />
           <Ranking title="Rekening teratas" rows={rankings.accounts} measure={measure} currency={currency} />
         </div>
-        <p className="analytics-note">Cakupan: seluruh sampel label 1, tanpa filter daftar transaksi. Pengirim dan penerima dihitung, dengan satu hitungan per entitas untuk setiap transaksi.{measure === 'volume' && ' Volume memakai nominal dibayar, tanpa konversi kurs.'}</p>
+         <p className="analytics-note">Cakupan: seluruh sampel label 1, tanpa filter daftar transaksi. Pengirim dan penerima dihitung, dengan satu hitungan per entitas untuk setiap transaksi.{measure === 'volume' && ' Volume memakai nominal dibayar, tanpa konversi kurs.'}</p>
+      </div>
     </section>
   )
 }

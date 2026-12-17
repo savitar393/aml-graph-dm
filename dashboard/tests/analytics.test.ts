@@ -1,12 +1,34 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { detectPatterns, rankEntities } from '../src/analytics.ts'
+import { detectPatterns, rankEntities, summarizeTransactions } from '../src/analytics.ts'
 import { parseTransactions, type Transaction } from '../src/data.ts'
 
 function tx(id: number, from: string, to: string, flagged = false, timestamp = id, date = '2022-09-01'): Transaction {
   return { id, date, time: '00:00', timestamp, from: { bank: '1', account: from }, to: { bank: '1', account: to }, amount: 10, currency: 'US Dollar', format: 'ACH', flagged }
 }
+
+test('summarizes daily counts, format rates and directed label 1 transfers', () => {
+  const a = tx(1, 'A', 'B', true)
+  const outbound = { ...a, id: 2, to: { bank: '2', account: 'C' }, format: 'Wire', date: '2022-09-03' }
+  const inbound = { ...outbound, id: 3, from: outbound.to, to: outbound.from, flagged: false }
+  const { daily, byFormat, heatmap } = summarizeTransactions([outbound, inbound, a, tx(4, 'A', 'B')])
+  assert.deepEqual(daily, [
+    { date: '2022-09-01', total: 2, flagged: 1 },
+    { date: '2022-09-02', total: 0, flagged: 0 },
+    { date: '2022-09-03', total: 2, flagged: 1 },
+  ])
+  assert.deepEqual(byFormat, [
+    { format: 'ACH', total: 2, flagged: 1, rate: 0.5 },
+    { format: 'Wire', total: 2, flagged: 1, rate: 0.5 },
+  ])
+  assert.deepEqual(heatmap, { fromBanks: ['1'], toBanks: ['1', '2'], cells: [[1, 1]], flaggedTotal: 2 })
+  assert.deepEqual(summarizeTransactions([outbound, a], 1).heatmap, {
+    fromBanks: ['1'], toBanks: ['1'], cells: [[1]], flaggedTotal: 2,
+  })
+  assert.deepEqual(summarizeTransactions([]).daily, [])
+  assert.deepEqual(summarizeTransactions([inbound]).heatmap, { fromBanks: [], toBanks: [], cells: [], flaggedTotal: 0 })
+})
 
 test('ranks labeled endpoint involvements, deduplicates same endpoints and keeps currencies separate', () => {
   const crossBank = { ...tx(2, 'A', 'A', true), to: { bank: '2', account: 'A' }, currency: 'Euro' }

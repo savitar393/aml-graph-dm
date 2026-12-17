@@ -1,6 +1,8 @@
 """Generate the Indonesian 16:9 AML project deck from saved benchmark artifacts."""
 
+import argparse
 import csv
+from io import BytesIO
 import json
 from pathlib import Path
 
@@ -8,11 +10,13 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.colors import to_hex
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'reports' / 'Presentasi-Proyek-AML.pdf'
+SLIDE_COUNT = 13
 HISTORY = ROOT / 'results' / 'temporal_history'
 GRAPH = ROOT / 'results' / 'graphsage_optuna_gpu' / '1aea58c1e0af745e'
 PAPER, INK, MUTED, TEAL, LIGHT, WHITE = '#f5f7f5', '#122820', '#425c52', '#006c53', '#e4eee8', '#ffffff'
@@ -60,7 +64,7 @@ def slide(n, section, title=None, subtitle=None, dark=False):
         text(ax, .75, 6.94, subtitle, 13, MUTED)
     ax.plot([.75, 15.25], [.62, .62], color='#547367' if dark else '#cddbd3', lw=.8)
     text(ax, .75, .45, 'AML GRAPH DATA MINING  /  PROYEK BUSINESS INTELLIGENCE', 9, accent, True)
-    text(ax, 15.25, .45, f'{n:02d} / 10', 9, accent, True, 'right')
+    text(ax, 15.25, .45, f'{n:02d} / {SLIDE_COUNT}', 9, accent, True, 'right')
     return fig, ax
 
 
@@ -82,7 +86,62 @@ def save(pdf, fig):
     plt.close(fig)
 
 
-def main():
+def export_powerpoint(fig, deck):
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+
+    page = deck.slides.add_slide(deck.slide_layouts[6])
+    artists = fig.axes[0].texts
+    bounds = [artist.get_window_extent() for artist in artists]
+    # Keep the graphics as a backdrop and overlay native, editable text boxes.
+    for artist in artists:
+        artist.set_visible(False)
+    try:
+        backdrop = BytesIO()
+        fig.savefig(backdrop, format='png', dpi=144)
+        backdrop.seek(0)
+        page.shapes.add_picture(backdrop, 0, 0, deck.slide_width, deck.slide_height)
+    finally:
+        for artist in artists:
+            artist.set_visible(True)
+    sx = deck.slide_width / fig.bbox.width
+    sy = deck.slide_height / fig.bbox.height
+    for artist, bound in zip(artists, bounds):
+        left = round(bound.x0 * sx)
+        top = round((fig.bbox.height - bound.y1) * sy)
+        width = min(deck.slide_width - left, round(bound.width * sx) + Pt(18))
+        height = min(deck.slide_height - top, round(bound.height * sy) + Pt(6))
+        frame = page.shapes.add_textbox(left, top, width, height).text_frame
+        frame.margin_left = frame.margin_right = frame.margin_top = frame.margin_bottom = 0
+        frame.word_wrap = False
+        paragraph = frame.paragraphs[0]
+        for i, line in enumerate(artist.get_text().split('\n')):
+            if i:
+                paragraph.add_line_break()
+            paragraph.add_run().text = line
+        paragraph.font.name = 'Arial'
+        paragraph.font.size = Pt(artist.get_fontsize())
+        paragraph.font.bold = artist.get_fontweight() == 'bold'
+        paragraph.font.color.rgb = RGBColor.from_string(to_hex(artist.get_color())[1:].upper())
+        paragraph.line_spacing = Pt(artist.get_fontsize() * 1.42)
+
+
+def main(with_powerpoint=False):
+    deck = None
+    if with_powerpoint:
+        from pptx import Presentation
+        from pptx.util import Inches
+
+        deck = Presentation()
+        deck.slide_width, deck.slide_height = Inches(40 / 3), Inches(7.5)
+        deck.core_properties.title = 'Deteksi Pencucian Uang Berbasis Graf'
+
+    def finish(pdf, fig):
+        if deck is not None:
+            fig.canvas.draw()
+            export_powerpoint(fig, deck)
+        save(pdf, fig)
+
     tuned, = rows(HISTORY / 'mlp_tuned' / 'test_metrics.csv')
     baseline, lgb = rows(HISTORY / 'test_metrics.csv')
     sage, old_mlp, _ = rows(GRAPH / 'test_metrics.csv')
@@ -104,7 +163,7 @@ def main():
             box(ax, x, 1.28, 4.6, 1.56, '#204638')
             text(ax, x + .25, 2.59, title, 10, MINT, True)
             text(ax, x + .25, 2.17, value, 25, WHITE, True)
-        save(pdf, fig)
+        finish(pdf, fig)
 
         fig, ax = slide(2, '01  /  OVERVIEW', 'Mengapa riwayat transaksi penting?',
                         'Transaksi yang tampak biasa secara individu bisa menjadi penting ketika konteksnya terlihat.')
@@ -113,14 +172,14 @@ def main():
         card(ax, 8, 2.75, 7.25, 3.4, 'Cara proyek membaca data',
              'Rekening adalah simpul; transfer adalah\nsisi berarah dengan waktu dan nominal.\n\nRiwayat aliran dana menambah konteks\nuntuk menilai transaksi berikutnya.', LIGHT)
         text(ax, .75, 1.92, 'Keluaran: peringkat risiko untuk pemeriksaan, bukan penetapan tindak pidana.', 16, TEAL, True)
-        save(pdf, fig)
+        finish(pdf, fig)
 
         fig, ax = slide(3, '02  /  TUJUAN & MANFAAT', 'Dari deteksi ke prioritas pemeriksaan')
         card(ax, .75, 1.55, 6.95, 4.95, 'Tujuan proyek',
              '01  Membangun fitur riwayat transaksi\n       tanpa memakai informasi masa depan.\n\n02  Membandingkan model pada split waktu\n       yang sama dan menyetel MLP.\n\n03  Menyajikan hasil uji dan konteks graf\n       pada dashboard eksplorasi.')
         card(ax, 8, 1.55, 7.25, 4.95, 'Manfaat bagi pengguna',
              '01  Memprioritaskan transaksi dengan skor\n       tertinggi saat kapasitas tinjauan terbatas.\n\n02  Melihat hubungan antarrekening untuk\n       memberi konteks pada peninjauan.\n\n03  Membandingkan cakupan deteksi dan\n       volume peringatan.', LIGHT)
-        save(pdf, fig)
+        finish(pdf, fig)
 
         fig, ax = slide(4, '03  /  DATASET', 'IBM AML: data sintetis HI-Small',
                         'Input mencakup waktu, rekening/bank, nominal, mata uang, format pembayaran, dan label.')
@@ -138,7 +197,7 @@ def main():
         text(ax, .75, 2.54, 'Rasio di atas: positif : negatif. Split waktu sekitar 60% / 20% / 20%; menit yang sama tidak dipisah.', 13, MUTED)
         text(ax, .75, 2.01, 'Random undersampling pada data latih: rasio menjadi 1 positif : 100 negatif.', 15, TEAL, True)
         text(ax, .75, 1.46, f'Semua {number(train_positives)} positif dipertahankan; {number(sampled_negatives)} negatif dipilih acak tanpa pengembalian.\nValidasi dan uji tetap memakai distribusi asli.', 12, MUTED)
-        save(pdf, fig)
+        finish(pdf, fig)
 
         fig, ax = slide(5, '04  /  METODOLOGI', 'Alur eksperimen berkerangka CRISP-DM')
         steps = [('01', 'Pahami masalah', 'Fokus pada prioritas\npemeriksaan AML.'),
@@ -153,31 +212,66 @@ def main():
             text(ax, x + .27, y + 2.09, num, 11, TEAL, True)
             text(ax, x + .27, y + 1.65, title, 17, INK, True)
             text(ax, x + .27, y + 1.02, body, 13, MUTED)
-        save(pdf, fig)
+        finish(pdf, fig)
 
-        fig, ax = slide(6, '04  /  METODOLOGI', '26 fitur riwayat tanpa melihat masa depan',
-                        'MLP memakai fitur transaksi saat ini dan ringkasan aktivitas dari transaksi yang lebih awal.')
-        card(ax, .75, 3.55, 4.68, 2.53, 'Aktivitas rekening', 'Frekuensi masuk dan keluar\ndalam 1 jam, 24 jam, dan 7 hari;\nserta waktu sejak aktivitas terakhir.')
-        card(ax, 5.63, 3.55, 4.68, 2.53, 'Hubungan rekening', 'Riwayat transfer langsung\ndan transfer balik antara\npengirim dan penerima.')
-        card(ax, 10.51, 3.55, 4.68, 2.53, 'Konteks nominal', 'Bandingkan nominal dengan\ntransaksi terdahulu dalam\nmata uang yang sama.')
+        fig, ax = slide(6, '04  /  PREPROCESSING', 'Dari CSV ke masukan model',
+                        'Praproses benchmark dengan fitur riwayat. Sampling hanya diterapkan pada data latih.')
+        card(ax, .75, 3.85, 6.95, 2.45, '01  Validasi dan rapikan data',
+             'Periksa kolom dan nilai wajib. Bersihkan ID bank\ndan rekening sebagai teks agar nol awal tetap utuh.\nKategori kosong dipetakan ke __MISSING__.')
+        card(ax, 8, 3.85, 7.25, 2.45, '02  Bagi menurut waktu',
+             'Urutkan per menit, lalu bagi latih, validasi, dan uji.\nLatih: semua positif dan 100 negatif acak per positif.\nValidasi dan uji: pertahankan distribusi asli.', LIGHT)
+        card(ax, .75, 1.12, 6.95, 2.45, '03  Transformasi transaksi',
+             'Nominal: signed log1p. Jam: pasangan sin dan cos.\nMata uang dan format: one-hot dari data latih.\nKategori baru diabaikan oleh encoder.')
+        card(ax, 8, 1.12, 7.25, 2.45, '04  Sesuaikan skala per model',
+             'MLP + riwayat: StandardScaler pada seluruh fitur.\nLightGBM + riwayat: fitur yang sama, tanpa scaling.\nEncoder dan scaler di-fit pada sampel latih.', LIGHT)
+        finish(pdf, fig)
+
+        fig, ax = slide(7, '04  /  FITUR MODEL', 'Apa yang dilihat setiap model?',
+                        'ID bank dan rekening dipakai sebagai kunci graf atau riwayat, bukan sebagai prediktor mentah.')
+        card(ax, .75, 3.52, 6.95, 2.67, 'Fitur transaksi saat ini',
+             'Nominal dibayar dan diterima (signed log1p).\nJam dalam sehari (sin dan cos).\nIndikator lintas bank dan lintas mata uang.\nOne-hot mata uang bayar, terima, dan format.')
+        card(ax, 8, 3.52, 7.25, 2.67, 'MLP dan LightGBM + riwayat',
+             'Fitur transaksi saat ini ditambah 26 fitur riwayat.\nTidak memakai embedding graf.\nMLP dan LightGBM awal hanya memakai\nfitur transaksi saat ini.', LIGHT)
+        card(ax, .75, 1.05, 14.5, 2.18, 'GraphSAGE pada benchmark awal',
+             'Fitur transaksi saat ini + embedding rekening pengirim dan penerima dari graf transfer sebelumnya.\nGraphSAGE membaca tetangga masuk dan keluar hingga dua hop, tanpa 26 fitur riwayat terancang.')
+        finish(pdf, fig)
+
+        fig, ax = slide(8, '04  /  FITUR RIWAYAT', '26 fitur riwayat tanpa melihat masa depan',
+                        'MLP dan LightGBM memakai ringkasan aktivitas dari transaksi yang lebih awal.')
+        card(ax, .75, 3.40, 4.68, 2.75, '16 | Aktivitas rekening',
+             'Pengirim dan penerima: hitung\naktivitas masuk/keluar dalam\n1 jam, 24 jam, dan 7 hari, serta\nwaktu sejak aktivitas terakhir.')
+        card(ax, 5.63, 3.40, 4.68, 2.75, '6 | Pasangan rekening',
+             'Untuk arah langsung dan balik:\nhitung transfer dalam 1 jam\ndan 24 jam, serta waktu sejak\ntransfer terakhir.')
+        card(ax, 10.51, 3.40, 4.68, 2.75, '4 | Konteks nominal',
+             'Selisih nominal log dan jeda\nterhadap penerimaan pengirim\nserta pembayaran penerima\nterakhir dalam mata uang sama.')
         ax.add_patch(FancyArrowPatch((1, 2.62), (15, 2.62), arrowstyle='-|>', mutation_scale=14, color=TEAL))
         ax.scatter([8.35], [2.62], s=95, color=TEAL, zorder=3)
         text(ax, 8.35, 3.14, 'Menit yang dinilai', 12, TEAL, True, 'center')
         text(ax, 2.8, 2.25, 'Riwayat sebelumnya: boleh', 13, MUTED)
         text(ax, 8.68, 2.25, 'Menit yang sama dan setelahnya: dikecualikan', 13, MUTED)
-        text(ax, .75, 1.27, 'Encoder dan scaler dipelajari dari data latih, bukan dari validasi atau uji.', 13, MUTED)
-        save(pdf, fig)
+        text(ax, .75, 1.27, 'Fitur riwayat tidak membaca label pencucian uang dari transaksi sebelumnya.', 13, MUTED)
+        finish(pdf, fig)
 
-        fig, ax = slide(7, '04  /  METODOLOGI', 'Hyperparameter tuning pada MLP',
+        fig, ax = slide(9, '04  /  FOKUS TUNING', 'Mengapa tuning lanjutan fokus pada MLP?',
+                        'Tujuannya mengukur dampak tuning pada satu model, bukan mencari pemenang dengan anggaran tuning setara.')
+        card(ax, .75, 3.12, 6.95, 3.14, 'Uji efek tuning secara langsung',
+             'Bandingkan MLP sebelum dan sesudah tuning\ndengan fitur riwayat, split, dan sampling yang sama.\n\nBobot positif 10x diuji kembali karena data latih\nsudah di-undersample menjadi 1 : 100.')
+        card(ax, 8, 3.12, 7.25, 3.14, 'Peran model pembanding',
+             'GraphSAGE sudah menjalani 12 trial Optuna pada\nbenchmark awal; tidak dilatih ulang di tahap ini.\n\nLightGBM + riwayat tetap pembanding; jumlah\npohon dipilih lewat validasi tanpa pencarian setara.', LIGHT)
+        text(ax, .75, 2.37, 'Fokus pada MLP bukan karena AP validasinya paling tinggi.', 17, TEAL, True)
+        text(ax, .75, 1.76, f"AP validasi LightGBM + riwayat {pct(lgb['validation_ap'])}, di atas MLP setelah tuning ({pct(tuned['validation_ap'])}).\nHasil ini tidak cukup untuk menyimpulkan MLP lebih baik secara umum.", 13, MUTED)
+        finish(pdf, fig)
+
+        fig, ax = slide(10, '04  /  METODOLOGI', 'Hyperparameter tuning pada MLP',
                         f'{len(trials)} konfigurasi dibandingkan berdasarkan Average Precision (AP) validasi.')
         card(ax, .75, 2.04, 6.95, 4.32, 'Parameter yang diuji',
              'Ukuran dan jumlah hidden layer\nLearning rate dan batch size\nRegularisasi L2 dan bobot kelas positif\n\nAmbang peringatan dipilih untuk\nmemaksimalkan F1 pada validasi.')
         card(ax, 8, 2.04, 7.25, 4.32, 'Konfigurasi terpilih',
              f"Hidden layers: {tuple(config['hidden_layer_sizes'])}\nLearning rate: {decimal(config['learning_rate_init'], 3)}  |  Batch: {config['batch_size']}\nRegularisasi L2: {decimal(config['alpha'], 4)}\nBobot positif: 1x, sebelumnya 10x\nCheckpoint: epoch ke-{config['best_epoch']}\nAP validasi: {pct(config['validation_ap'])}", LIGHT)
         text(ax, .75, 1.65, 'MLP terbaik tetap memakai undersampling 1 : 100, tanpa bobot positif tambahan.\nKonfigurasi dan ambang dikunci sebelum evaluasi uji.', 13, TEAL, True)
-        save(pdf, fig)
+        finish(pdf, fig)
 
-        fig, ax = slide(8, '05  /  HASIL', 'MLP hasil tuning unggul pada AP uji',
+        fig, ax = slide(11, '05  /  HASIL', 'MLP hasil tuning unggul pada AP uji',
                         f'AP naik {gain} poin persentase dibanding MLP berfitur sama sebelum tuning.')
         text(ax, 4.66, 6.38, 'AP uji', 12, TEAL, True)
         text(ax, 11, 6.38, 'Top 100', 12, TEAL, True, 'right')
@@ -194,26 +288,31 @@ def main():
             for x, key in [(11, 'precision_at_100'), (12.95, 'recall'), (15.15, 'f1')]:
                 text(ax, x, y + .18, pct(model[key]), 12, color, i == 0, 'right')
         text(ax, .75, 1.44, 'AP menilai kualitas peringkat; recall dan F1 dihitung pada ambang validasi masing-masing model.', 12, MUTED)
-        save(pdf, fig)
+        finish(pdf, fig)
 
-        fig, ax = slide(9, '05  /  HASIL & DASHBOARD', 'Peringkat dan cakupan bukan hal yang sama')
+        fig, ax = slide(12, '05  /  HASIL & DASHBOARD', 'Peringkat dan cakupan bukan hal yang sama')
         card(ax, .75, 3.02, 6.95, 3.48, 'MLP setelah tuning',
              f"{pct(tuned['precision_at_100'], 0)} positif dalam 100 skor tertinggi.\n{number(tuned['alert_count'])} peringatan pada ambang validasi.\nPrecision {pct(tuned['precision'])}; recall {pct(tuned['recall'])}.\n\nCocok untuk memprioritaskan tinjauan.")
         card(ax, 8, 3.02, 7.25, 3.48, 'LightGBM + riwayat',
              f"{number(lgb['alert_count'])} peringatan pada ambangnya sendiri.\nRecall {pct(lgb['recall'])}; F1 {pct(lgb['f1'])}.\n\nMenangkap lebih banyak kasus positif,\ndengan beban pemeriksaan lebih tinggi.", LIGHT)
         text(ax, .75, 2.47, 'Dashboard AML / Graph Explorer', 16, TEAL, True)
         text(ax, .75, 1.91, 'Tab Evaluasi Model menampilkan benchmark tersimpan. Tab Eksplorasi menampilkan graf dan label demo,\nbukan skor prediksi MLP pada transaksi baru.', 13, MUTED)
-        save(pdf, fig)
+        finish(pdf, fig)
 
-        fig, ax = slide(10, '06  /  KESIMPULAN', 'Model membantu menyusun prioritas', dark=True)
+        fig, ax = slide(13, '06  /  KESIMPULAN', 'Model membantu menyusun prioritas', dark=True)
         text(ax, .75, 6.45, f'MLP berfitur riwayat mencapai AP uji {pct(tuned["test_ap"])} setelah tuning.', 20, MINT, True)
         text(ax, .75, 5.62, f"Dengan recall {pct(tuned['recall'])}, sebagian besar kasus positif masih tidak terjaring pada ambang ini.\nHasil berasal dari data sintetis dan split uji yang sudah dipakai untuk laporan sebelumnya.", 15, WHITE)
         text(ax, .75, 4.25, 'Langkah berikutnya', 17, MINT, True)
         text(ax, .75, 3.65, '01  Konfirmasi hasil pada periode uji kronologis yang baru.\n02  Ukur precision dan recall pada anggaran peringatan yang sama.\n03  Ekspor pipeline dan verifikasi fitur tersedia saat transaksi dinilai.', 15, WHITE)
         text(ax, .75, 1.57, f"Sumber: IBM AML HI-Small ({number(test['rows'])} transaksi uji); artefak results/temporal_history/ dan results/graphsage_optuna_gpu/.", 10, MINT)
-        save(pdf, fig)
+        finish(pdf, fig)
     print(OUT)
+    if deck is not None:
+        deck.save(OUT.with_suffix('.pptx'))
+        print(OUT.with_suffix('.pptx'))
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--pptx', action='store_true', help='also export editable PowerPoint text (requires python-pptx)')
+    main(parser.parse_args().pptx)
