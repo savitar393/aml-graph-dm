@@ -26,7 +26,7 @@ export function TransactionGraph({ graph, selected, activeEdge, onEdge }: Props)
     const from = accountKey(selected.from)
     const to = accountKey(selected.to)
     const neighbors = [...graph.accounts.keys()].filter((id) => id !== from && id !== to)
-    const radius = Math.max(150, neighbors.length * 9)
+    const radius = Math.max(195, neighbors.length * 11)
     const cy = cytoscape({
       container: host.current,
       minZoom: 0.08,
@@ -40,7 +40,7 @@ export function TransactionGraph({ graph, selected, activeEdge, onEdge }: Props)
           return {
             data: { id, label: focus || graph.accounts.size < 12 ? account.account : '' },
             classes: [focus ? 'focus' : '', id === to && id !== from ? 'destination' : ''].join(' '),
-            position: focus ? { x: from === to ? 0 : id === from ? -90 : 90, y: 0 } :
+            position: focus ? { x: from === to ? 0 : id === from ? -115 : 115, y: 0 } :
               { x: radius * Math.cos(angle), y: radius * 0.75 * Math.sin(angle) },
           }
         }),
@@ -51,12 +51,12 @@ export function TransactionGraph({ graph, selected, activeEdge, onEdge }: Props)
       ],
       style: [
         { selector: 'node', style: { width: 25, height: 25, 'background-color': '#a9bdc2', 'border-width': 2, 'border-color': '#ffffff', label: 'data(label)', color: '#405257', 'font-size': 11, 'text-valign': 'bottom', 'text-margin-y': 7, 'font-family': 'monospace' } },
-        { selector: 'node.focus', style: { width: 46, height: 46, 'border-width': 4, 'border-color': '#b5e2d5', 'background-color': '#146f5d', color: '#133a36', 'font-weight': 700 } },
-        { selector: 'node.destination', style: { 'background-color': '#378e84' } },
+        { selector: 'node.focus', style: { width: 46, height: 46, 'border-width': 3, 'border-color': '#8a7900', 'background-color': '#ffe715', color: '#18232b', 'font-weight': 700 } },
+        { selector: 'node.destination', style: { 'background-color': '#fff4a2' } },
         { selector: 'edge', style: { width: 1.7, 'line-color': '#9babad', 'target-arrow-color': '#9babad', 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', 'arrow-scale': 1.05, 'loop-direction': '-45deg', 'loop-sweep': '65deg', label: 'data(label)', color: '#536263', 'font-size': 10, 'text-background-color': '#f8faf8', 'text-background-opacity': 0.96, 'text-background-padding': '3px', 'text-margin-y': -8 } },
         { selector: 'edge.flagged', style: { 'line-color': '#c24751', 'target-arrow-color': '#c24751', color: '#9d2e38' } },
         { selector: 'edge.selected-transfer', style: { width: 4, 'arrow-scale': 1.3, 'z-index': 2 } },
-        { selector: 'edge.inspect', style: { 'underlay-color': '#76b7a5', 'underlay-padding': '5px', 'underlay-opacity': 0.55 } },
+        { selector: 'edge.selected-transfer, edge.inspect', style: { 'underlay-color': '#ffe715', 'underlay-padding': '5px', 'underlay-opacity': 0.7 } },
       ],
       layout: { name: 'preset', fit: false },
     })

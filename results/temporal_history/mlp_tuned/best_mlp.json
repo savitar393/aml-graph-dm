@@ -1,0 +1,18 @@
+{
+  "trial": 8,
+  "validation_ap": 0.5263898256768307,
+  "best_epoch": 11,
+  "hidden_layer_sizes": [
+    128,
+    64
+  ],
+  "batch_size": 512,
+  "learning_rate_init": 0.001,
+  "alpha": 0.0001,
+  "positive_weight": 1.0,
+  "validation_threshold": 0.8914461135864258,
+  "seed": 42,
+  "csv_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+  "train_end": 3046861,
+  "validation_end": 4062463
+}

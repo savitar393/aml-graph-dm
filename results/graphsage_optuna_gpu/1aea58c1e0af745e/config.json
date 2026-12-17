@@ -1,0 +1,13 @@
+{
+  "version": "temporal-sage-v1",
+  "csv_sha256": "b19d39f515523373f991b689c07e11e7b0b95c17a2c27a87d91584ae16c5b040",
+  "nrows": null,
+  "seed": 42,
+  "batch": 256,
+  "eval_batch": 512,
+  "max_epochs": 15,
+  "patience": 4,
+  "neg_ratio": 100,
+  "train_end": 3046861,
+  "validation_end": 4062463
+}

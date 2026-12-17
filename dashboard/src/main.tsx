@@ -1,13 +1,22 @@
-import { Activity, ArrowDownLeft, ArrowDownRight, ArrowRight, ChevronLeft, ChevronRight, Database, GitFork, ListFilter, Network, Search, ShieldCheck } from 'lucide-react'
-import { StrictMode, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { Activity, ArrowDownLeft, ArrowDownRight, ArrowRight, BarChart3, ChevronLeft, ChevronRight, Database, ListFilter, Menu, Network, Search, ShieldCheck, X } from 'lucide-react'
+import { StrictMode, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import csvUrl from '../../data/sample/demo_upload.csv?url&no-inline'
+import { TrainingResults } from './TrainingResults'
+import { PatternGallery, RankingBoard, RankingPreview } from './TransactionAnalytics'
 import { TransactionGraph } from './TransactionGraph'
+import { rankEntities } from './analytics'
 import { filterTransactions, localGraph, money, number, parseTransactions, type Filters, type Transaction } from './data'
 import './styles.css'
 
 const defaultFilters: Filters = { label: 'flagged', query: '', bank: '', start: '', end: '' }
 const pageSize = 8
+const tabs = [
+  { id: 'ringkasan', label: 'Ringkasan', title: 'Jelajahi aliran dana', description: 'Ikhtisar sampel transaksi dan entitas yang terlibat.' },
+  { id: 'transaksi', label: 'Transaksi & Graf', title: 'Transaksi & graf', description: 'Telusuri arah transfer dan hubungan di sekitar rekening terpilih.' },
+  { id: 'peringkat', label: 'Peringkat', title: 'Peringkat entitas', description: 'Bandingkan bank dan rekening berdasarkan transaksi berlabel 1.' },
+  { id: 'pola', label: 'Pola Aliran', title: 'Pola aliran dana', description: 'Lihat bentuk jaringan dan contoh transfer dari sampel demo.' },
+] as const
 
 function Badge({ flagged }: { flagged: boolean }) {
   return <span className={`badge ${flagged ? 'badge-red' : ''}`}><i />{flagged ? 'Label 1' : 'Label 0'}</span>
@@ -22,6 +31,11 @@ function App() {
   const [chosenId, setChosenId] = useState<number>()
   const [hours, setHours] = useState(24)
   const [inspection, setInspection] = useState<{ graph: ReturnType<typeof localGraph>; edgeId: string }>()
+  const [section, setSection] = useState<'explore' | 'model'>('explore')
+  const [tab, setTab] = useState(0)
+  const drawer = useRef<HTMLDialogElement>(null)
+  const currentTab = tabs[tab]
+  const exploring = section === 'explore'
   const deferredQuery = useDeferredValue(filters.query)
 
   useEffect(() => {
@@ -53,6 +67,7 @@ function App() {
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const currentPage = Math.min(page, pages - 1)
   const visible = filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
+  const rankings = useMemo(() => data ? rankEntities(data) : null, [data])
 
   function changeFilter<K extends keyof Filters>(key: K, value: Filters[K]) {
     setFilters({ ...filters, [key]: value })
@@ -66,34 +81,55 @@ function App() {
     setChosenId(undefined)
   }
 
+  const brand = <div className="app-brand"><img className="brand-mark" src={`${import.meta.env.BASE_URL}mark.svg`} width="68" height="68" alt="" /><span>AML</span></div>
+  const nav = <nav className="app-nav" aria-label="Navigasi aplikasi">
+    {([{ id: 'explore', label: 'Eksplorasi', Icon: Network }, { id: 'model', label: 'Evaluasi Model', Icon: BarChart3 }] as const).map(({ id, label, Icon }) => (
+      <button key={id} type="button" aria-current={section === id ? 'page' : undefined} aria-label={label} title={label} onClick={() => { setSection(id); drawer.current?.close() }}>
+        <span><Icon size={21} aria-hidden="true" /></span><small>{label}</small>
+      </button>
+    ))}
+  </nav>
+  function renderTabs(inDrawer = false) {
+    return <div className="app-tabs" role="tablist" aria-label="Panel eksplorasi" aria-orientation="vertical" onKeyDown={(event) => {
+      const next = event.key === 'ArrowDown' ? (tab + 1) % tabs.length : event.key === 'ArrowUp' ? (tab + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
+      if (next < 0) return
+      event.preventDefault()
+      setTab(next)
+      event.currentTarget.querySelectorAll('button')[next]?.focus()
+    }}>
+      {tabs.map(({ id, label }, index) => <button type="button" role="tab" key={id} aria-controls="exploration-panel" aria-selected={tab === index} tabIndex={tab === index ? 0 : -1} onClick={() => { setTab(index); if (inDrawer) drawer.current?.close() }}>{label}</button>)}
+    </div>
+  }
+
   return (
-    <>
-      <header className="masthead">
-        <div className="masthead-inner">
-          <a href="#workspace" className="brand"><span className="brand-mark"><Network size={20} /></span><span>AML<span className="brand-slash"> / </span>Graph Explorer</span></a>
-          <span className="dataset-chip"><span /> DATA SINTETIS</span>
-        </div>
-      </header>
-
-      <main className="shell" id="workspace">
-        <section className="intro" aria-labelledby="title">
-          <div className="intro-copy">
-            <p className="eyebrow"><span /> LAB ANALISIS TRANSAKSI</p>
-            <h1 id="title">Jelajahi aliran dana<span>.</span></h1>
-            <p>Temukan transaksi berlabel pencucian uang dan ikuti arah transfer di sekitar rekening yang terlibat.</p>
-          </div>
-          <span className="intro-art" aria-hidden="true"><GitFork size={105} strokeWidth={0.65} /></span>
-        </section>
-
+    <div className="app-frame">
+      <aside className="app-sidebar">{brand}{exploring && renderTabs()}</aside>
+      <dialog className="app-drawer" ref={drawer} aria-label="Menu aplikasi" onClick={(event) => { if (event.target === event.currentTarget) drawer.current?.close() }}>
+        <div className="drawer-inner"><button className="nav-icon drawer-close" type="button" aria-label="Tutup menu" onClick={() => drawer.current?.close()}><X size={20} /></button>{brand}{exploring && renderTabs(true)}</div>
+      </dialog>
+      <div className="app-main">
+        <header className="app-topbar">
+          <div className="topbar-brand">{exploring && <button type="button" className="nav-icon menu-toggle" aria-label="Buka tab eksplorasi" onClick={() => drawer.current?.showModal()}><Menu size={21} /></button>}<span>Graph Explorer</span></div>
+          {nav}
+          <span className="dataset-chip"><span /> Data sintetis</span>
+        </header>
+        <main className="shell" id="workspace">
+          <div className="panel-enter" key={exploring ? currentTab.id : section}>
+          <div className="page-heading"><p className="eyebrow index">{exploring ? 'RUANG ANALISIS' : 'VALIDASI / DATA UJI'}</p><h1>{exploring ? currentTab.title : 'Evaluasi model'}</h1><p>{exploring ? currentTab.description : 'Bandingkan performa model pada data uji, bukan pada transaksi demo.'}</p></div>
+          {!exploring ? <TrainingResults /> : <div role="tabpanel" id="exploration-panel" aria-label={currentTab.label} tabIndex={0}>
         {error ? <div className="state panel" role="alert"><Database size={30} /><h2>Data tidak bisa dibuka</h2><p>{error}</p><button className="primary" onClick={() => { setError(''); setAttempt(attempt + 1) }}>Coba lagi</button></div> :
-          !data ? <div className="state panel" role="status"><Activity size={30} /><h2>Memuat data demo</h2><p>Menyiapkan daftar transaksi dan hubungan rekening.</p></div> : <>
+          !data || !rankings ? <div className="state panel" role="status"><Activity size={30} /><h2>Memuat data demo</h2><p>Menyiapkan daftar transaksi dan hubungan rekening.</p></div> : <>
+            {currentTab.id === 'ringkasan' && <>
             <section className="metrics" aria-label="Ringkasan sampel demo">
               <article className="metric"><div><p>Transaksi dalam sampel</p><strong>{number.format(data.length)}</strong></div><span className="metric-icon"><Activity size={21} /></span></article>
               <article className="metric metric-flagged"><div><p>Berlabel pencucian uang</p><strong>{number.format(summary.flagged)}</strong></div><span className="metric-icon"><ListFilter size={21} /></span></article>
               <article className="metric"><div><p>Bank dalam sampel</p><strong>{number.format(summary.banks.length)}</strong></div><span className="metric-icon"><Database size={21} /></span></article>
             </section>
-
-            <div className="workspace">
+            <RankingPreview rankings={rankings} onOpen={() => setTab(2)} />
+            </>}
+            {currentTab.id === 'peringkat' && <RankingBoard rankings={rankings} />}
+            {currentTab.id === 'pola' && <PatternGallery rows={data} />}
+            {currentTab.id === 'transaksi' && <div className="workspace">
               <section className="panel queue" aria-labelledby="queue-title">
                 <div className="panel-head"><div><p className="eyebrow index">01 / DAFTAR</p><h2 id="queue-title">Transaksi</h2></div><button type="button" className="text-button" onClick={resetFilters}>Reset filter</button></div>
                 <div className="filters">
@@ -109,7 +145,7 @@ function App() {
                 </div>
 
                 <div className="result-head"><span aria-live="polite">{number.format(filtered.length)} hasil</span><span>Terbaru dulu</span></div>
-                <div className="queue-list">
+                <div className="queue-list category-enter" key={filters.label}>
                   {visible.map((tx) => <button type="button" key={tx.id} className={`transaction ${selected?.id === tx.id ? 'chosen' : ''}`} aria-pressed={selected?.id === tx.id} onClick={() => setChosenId(tx.id)}>
                     <span className="tx-id">TX-{tx.id}</span><Badge flagged={tx.flagged} />
                     <span className="tx-route"><span>{tx.from.account}</span><ArrowRight size={13} /><span>{tx.to.account}</span></span><span className="tx-time">{tx.date} {tx.time}</span>
@@ -141,11 +177,14 @@ function App() {
                   </div>
                 </section>}
               </div>
-            </div>
+            </div>}
           </>}
-        <footer><ShieldCheck size={17} /><p>Label berasal dari dataset sintetis, bukan prediksi model atau penilaian terhadap rekening. Ringkasan hanya berlaku untuk sampel demo.</p></footer>
-      </main>
-    </>
+          </div>}
+          </div>
+          <footer><ShieldCheck size={16} /><p>Label transaksi berasal dari data sintetis, bukan prediksi model atau penilaian terhadap rekening.</p></footer>
+        </main>
+      </div>
+    </div>
   )
 }
 

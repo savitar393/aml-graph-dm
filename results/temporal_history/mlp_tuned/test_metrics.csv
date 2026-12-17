@@ -1,0 +1,2 @@
+model,validation_ap,test_ap,precision_at_100,top_k,precision,recall,f1,alert_count,validation_threshold,test_prevalence
+Tuned MLP + temporal history,0.5263898256768307,0.5936269676237406,0.98,100,0.8394332939787486,0.39543937708565075,0.5376181474480152,847,0.8914461135864258,0.0017698905975300282
